@@ -4,7 +4,6 @@
 import importlib
 import itertools
 import os
-import pkgutil
 import sys
 
 import fixtures
@@ -12,6 +11,7 @@ import sqlalchemy as sa
 import testresources
 
 from dbtesttools.baseengine import warn_future_deprecated
+from dbtesttools.engines import FIXTURE_MODULES
 
 models_loaded = False
 
@@ -40,10 +40,9 @@ class DatabaseResource(testresources.TestResourceManager):
         e.g. 'myproject.schema.models'
 
     :param engine_fixture_name: (str) The name of the database engine
-        driver to use for this DatabaseResource. It will be searched for
-        under the engines module and automatically imported. Must be a
-        concrete instance of `EngineFixture`. Raises AttributeError if the
-        name is not found. Currently available engines are
+        driver to use for this DatabaseResource. Only the selected engine's
+        module is imported. Raises AttributeError if the name is not found.
+        Currently available engines are
         'SqliteMemoryFixture' and 'PostgresContainerFixture'.
         NOTE: This can be overridden by setting the TEST_ENGINE_FIXTURE
         environment variable.
@@ -107,15 +106,14 @@ class DatabaseResource(testresources.TestResourceManager):
         env_name = os.environ.get("TEST_ENGINE_FIXTURE", None)
         if env_name is not None:
             self.engine_fixture_name = env_name
-        import dbtesttools.engines
 
-        for _, module, _ in pkgutil.iter_modules(dbtesttools.engines.__path__):
-            mod = importlib.import_module(f"dbtesttools.engines.{module}")
+        module = FIXTURE_MODULES.get(self.engine_fixture_name)
+        if module is None:
+            raise AttributeError(f"{self.engine_fixture_name} not found")
 
-            for name, obj in mod.__dict__.items():
-                if name == self.engine_fixture_name:
-                    return obj(**self.engine_fixture_kwargs)
-        raise AttributeError(f"{self.engine_fixture_name} not found")
+        mod = importlib.import_module(f"dbtesttools.engines.{module}")
+        fixture = getattr(mod, self.engine_fixture_name)
+        return fixture(**self.engine_fixture_kwargs)
 
     def initialize_engine(self):
         self.db = self.pick_engine_fixture()
